@@ -1,5 +1,13 @@
 import { GAME_KEYS, type InputState } from './input';
 
+/** シーンがデバッグ表示に情報と開発用キーを登録するための窓口 */
+export interface DebugApi {
+  /** 表示する行を追加する（毎フレーム呼ばれる） */
+  addInfo(fn: () => string): void;
+  /** 開発用のキーを登録する。code は KeyboardEvent.code */
+  addHotkey(code: string, label: string, fn: () => void): void;
+}
+
 /** 1 秒ごとに回数を数え直すカウンター */
 export class RateCounter {
   private count = 0;
@@ -23,23 +31,45 @@ export class RateCounter {
   }
 }
 
+interface Hotkey {
+  label: string;
+  fn: () => void;
+}
+
 /**
  * デバッグ表示（foundation 要件 6）。開発サーバーでのみ使う。
- * F3 で FPS / UPS / 押下中のキー / マウス座標の表示を切り替える。
+ * F3 で FPS / UPS / 押下中のキー / マウス座標と、シーンが登録した情報の表示を切り替える。
  */
-export class DebugOverlay {
+export class DebugOverlay implements DebugApi {
   private visible = false;
   private readonly fps = new RateCounter();
   private readonly ups = new RateCounter();
   private readonly input: InputState;
+  private readonly infos: (() => string)[] = [];
+  private readonly hotkeys = new Map<string, Hotkey>();
 
   constructor(input: InputState, toggleKey: string) {
     this.input = input;
     window.addEventListener('keydown', (e) => {
-      if (e.code !== toggleKey) return;
-      e.preventDefault(); // ブラウザの「検索」を開かない
-      if (!e.repeat) this.visible = !this.visible;
+      if (e.code === toggleKey) {
+        e.preventDefault(); // ブラウザの「検索」を開かない
+        if (!e.repeat) this.visible = !this.visible;
+        return;
+      }
+      const hotkey = this.hotkeys.get(e.code);
+      if (hotkey) {
+        e.preventDefault();
+        if (!e.repeat) hotkey.fn();
+      }
     });
+  }
+
+  addInfo(fn: () => string): void {
+    this.infos.push(fn);
+  }
+
+  addHotkey(code: string, label: string, fn: () => void): void {
+    this.hotkeys.set(code, { label, fn });
   }
 
   /** update ごとに呼ぶ */
@@ -59,13 +89,16 @@ export class DebugOverlay {
       `UPS ${this.ups.rate.toFixed(0)}`,
       `Keys ${keys.length > 0 ? keys.join(' ') : '-'}`,
       `Mouse ${x.toFixed(0)}, ${y.toFixed(0)}`,
+      ...this.infos.map((fn) => fn()),
+      ...[...this.hotkeys].map(([code, h]) => `[${code}] ${h.label}`),
     ];
 
     ctx.save();
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
-    ctx.fillRect(8, 8, 220, 16 + lines.length * 22);
-    ctx.fillStyle = '#fff';
     ctx.font = '16px monospace';
+    const width = Math.max(220, ...lines.map((l) => ctx.measureText(l).width + 20));
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+    ctx.fillRect(8, 8, width, 16 + lines.length * 22);
+    ctx.fillStyle = '#fff';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     lines.forEach((line, i) => ctx.fillText(line, 18, 18 + i * 22));

@@ -4,7 +4,7 @@ import { InputState } from './core/input';
 import { GameLoop } from './core/loop';
 import { Screen } from './core/screen';
 import type { Scene } from './scenes/scene';
-import { SandboxScene } from './scenes/sandbox';
+import { CourtScene } from './scenes/court-scene';
 import './style.css';
 
 interface DebugHooks {
@@ -22,13 +22,15 @@ async function main(): Promise<void> {
   const input = new InputState();
   bindDomInput(screen, input);
 
-  const scene: Scene = new SandboxScene(screen.width, screen.height);
+  const scene: Scene = new CourtScene(screen.width, screen.height);
 
   // デバッグ表示は開発サーバーでのみ読み込む（公開ビルドからは取り除かれる）
   let debug: DebugHooks | null = null;
   if (import.meta.env.DEV) {
     const { DebugOverlay } = await import('./core/debug');
-    debug = new DebugOverlay(input, CONFIG.debug.toggleKey);
+    const overlay = new DebugOverlay(input, CONFIG.debug.toggleKey);
+    scene.attachDebug?.(overlay);
+    debug = overlay;
   }
 
   new GameLoop({
