@@ -19,7 +19,7 @@ export function portrait(look: Look, width: number, height: number): HTMLCanvasE
   actor.body = { ...actor.body, pos: vec3(0, 0, 0) };
   let pose = createPose();
   const size = look.height / 1.8;
-  for (let i = 0; i < 60; i++) pose = stepPose(pose, actor, null, 'play', size, 1 / 60);
+  for (let i = 0; i < 60; i++) pose = stepPose(pose, actor, null, 'rest', size, 1 / 60);
   const camera = new Camera(width, height);
   camera.setView({ eye: vec3(0.9, 1.5, -5), target: vec3(0.02, 1.12, 0), fovYDeg: 22 });
   const items = playerDrawables(camera, {

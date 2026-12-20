@@ -433,7 +433,12 @@ export class PracticeScene implements Scene {
     const { mode } = this.options;
     const step = this.step;
     if (mode === 'tutorial') {
-      if (!step) return;
+      if (!step) {
+        setText(this.title, '全項目クリア');
+        setText(this.body, '');
+        setText(this.count, `${TUTORIAL.length} / ${TUTORIAL.length}`);
+        return;
+      }
       setText(this.title, step.title);
       setText(this.count, `${this.done} / ${step.goal}`);
       setText(this.body, 'できるまで何度でも試せます');

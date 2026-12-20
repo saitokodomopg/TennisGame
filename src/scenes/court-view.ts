@@ -61,6 +61,9 @@ export class CourtView {
 
   private frames: Frame[] = [];
   private stepCount = 0;
+  /** 画面全体を横へずらす量（px）。結果の表示で選手が隠れないようにする */
+  private shiftX = 0;
+  private shiftTarget = 0;
   private replayAt: number | null = null;
   private replayEnd = 0;
   private replayCamera: CameraView | null = null;
@@ -81,6 +84,10 @@ export class CourtView {
     this.followX = 0;
     this.trail.clear();
     this.frames = [];
+  }
+
+  shiftTo(px: number): void {
+    this.shiftTarget = px;
   }
 
   addShake(amount: number): void {
@@ -123,6 +130,7 @@ export class CourtView {
   /** 見た目を進める。followId の選手をカメラが追う */
   update(world: World, followId: PlayerId | null, dt: number): void {
     this.time += dt;
+    this.shiftX = mix(this.shiftX, this.shiftTarget, 1 - Math.exp(-3 * dt));
     this.stadium.update(dt);
     this.particles.update(dt);
     this.marks.update(dt);
@@ -269,7 +277,7 @@ export class CourtView {
     const lead = alpha * world.dt;
     const s = this.shake;
     camera.follow(this.followX);
-    camera.setShake(Math.sin(this.time * 71) * s, Math.cos(this.time * 83) * s);
+    camera.setShake(this.shiftX + Math.sin(this.time * 71) * s, Math.cos(this.time * 83) * s);
     this.drawStage(ctx);
     decals(ctx);
 

@@ -150,6 +150,8 @@ export class App {
   }
 
   private pause(): void {
+    // 決着してから結果が出るまでの間に抜けると、勝ち上がりが保存されない
+    if (this.scene instanceof MatchScene && this.scene.match.phase === 'over') return;
     this.paused = true;
     this.sound.setAmbience(0.2);
     const show = (): void => {
@@ -290,6 +292,7 @@ export class App {
           this.record(match, c.id);
           this.sound.jingle(won);
           if (won) scene.view.particles.confetti(260);
+          scene.view.shiftTo(-290);
           this.sound.applause(1);
           window.setTimeout(() => {
             if (this.scene === scene) onOver(match, scene);

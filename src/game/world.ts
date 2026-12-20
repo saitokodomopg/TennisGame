@@ -493,7 +493,7 @@ export class World {
   private shotQuality(a: Actor, prep: number, cost: number, ballSpeed: number): number {
     const position = 1 - 0.55 * smoothstep(0.25, 1.15, cost);
     const balance = 1 - 0.34 * smoothstep(0.35, 0.95, length(a.body.vel) / CONFIG.player.maxSpeed);
-    const pressure = 1 - 0.36 * smoothstep(13, 30, ballSpeed);
+    const pressure = 1 - 0.42 * smoothstep(11.5, 23, ballSpeed);
     const fresh = mix(0.85, 1, smoothstep(0, 30, a.stamina));
     return clamp01(this.readiness(prep) * position * balance * pressure * fresh);
   }
@@ -524,7 +524,7 @@ export class World {
     const smash = this.isSmash(a, 0) && ball.pos.y > 1.7;
     const spec = { ...(smash ? SMASH : volley ? VOLLEYS[kind] : SHOTS[kind]) };
     const prep = Math.min(a.swing.t, this.sinceHit);
-    const lapse = this.rng.chance(a.lapse > 0 ? a.lapse + Math.max(0, this.shots - 8) * 0.006 : 0)
+    const lapse = this.rng.chance(a.lapse > 0 ? a.lapse + Math.max(0, this.shots - 6) * 0.01 : 0)
       ? 0.5
       : 1;
     const quality = this.shotQuality(a, prep, cost, length(ball.vel)) * lapse;
