@@ -1,7 +1,7 @@
 import type { Look } from '../game/characters';
 import { createActor } from '../game/actor';
 import { Camera } from '../render/camera';
-import { playerDrawables } from '../render/player-renderer';
+import { figureDrawables } from '../render/human/figures';
 import { createPose, stepPose } from '../render/rig';
 import { vec3 } from '../world/vec3';
 
@@ -22,13 +22,9 @@ export function portrait(look: Look, width: number, height: number): HTMLCanvasE
   for (let i = 0; i < 60; i++) pose = stepPose(pose, actor, null, 'rest', size, 1 / 60);
   const camera = new Camera(width, height);
   camera.setView({ eye: vec3(0.9, 1.5, -5), target: vec3(0.02, 1.12, 0), fovYDeg: 22 });
-  const items = playerDrawables(camera, {
-    body: actor.body,
-    pose,
-    look,
-    at: actor.body.pos,
-    holdsBall: false,
-  });
+  const items = figureDrawables(camera, [
+    { body: actor.body, pose, look, at: actor.body.pos, holdsBall: false },
+  ]);
   for (const d of items) d.draw(ctx);
   return canvas;
 }

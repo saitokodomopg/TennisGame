@@ -94,6 +94,31 @@ export class Camera {
     return this.position;
   }
 
+  /** 写り方のすべて（3D の描画で同じ見え方にするため） */
+  get lens(): Readonly<{
+    eye: Vec3;
+    right: Vec3;
+    up: Vec3;
+    forward: Vec3;
+    focal: number;
+    width: number;
+    height: number;
+    centerX: number;
+    centerY: number;
+  }> {
+    return {
+      eye: this.position,
+      right: this.right,
+      up: this.up,
+      forward: this.forward,
+      focal: this.focal,
+      width: this.width,
+      height: this.height,
+      centerX: this.width / 2 + this.shakeX,
+      centerY: this.height / 2 + this.shakeY,
+    };
+  }
+
   /** 画面の右方向（ワールド座標の単位ベクトル） */
   get screenRight(): Readonly<Vec3> {
     return this.right;

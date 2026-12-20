@@ -49,9 +49,16 @@ const rig = (p: Partial<Rig> & Pick<Rig, 'hand' | 'racket' | 'free'>): Rig => ({
 const READY = rig({
   hand: v(0.14, 1.0, 0.36),
   racket: v(-0.35, 0.65, 0.55),
-  free: v(-0.06, 1.14, 0.46),
+  free: v(0.038, 1.19, 0.52),
   crouch: 0.11,
   leanZ: 0.14,
+});
+const SPRINT = rig({
+  hand: v(0.34, 1.02, 0.16),
+  racket: v(0.05, 0.72, 0.68),
+  free: v(-0.3, 1.06, 0.16),
+  crouch: 0.07,
+  leanZ: 0.16,
 });
 const REST = rig({
   hand: v(0.32, 0.84, 0.08),
@@ -270,11 +277,57 @@ export interface PoseState {
   /** 経過時間（喜びなどの動き用） */
   time: number;
   headYaw: number;
+  /** 走る向きに合わせた、下半身の向き（ラジアン、正が右） */
+  heading: number;
 }
 
 export function createPose(): PoseState {
-  return { rig: READY, phase: 0, run: 0, from: READY, lastPhase: '', time: 0, headYaw: 0 };
+  return {
+    rig: READY,
+    phase: 0,
+    run: 0,
+    from: READY,
+    lastPhase: '',
+    time: 0,
+    headYaw: 0,
+    heading: 0,
+  };
 }
+
+/** 動かない人の姿勢。stand: 手を後ろに組んで立つ / kneel: ネット際で低く構える / sit: 椅子に座る */
+export type Still = 'stand' | 'kneel' | 'sit';
+
+const STILLS: Record<Still, Rig> = {
+  stand: rig({
+    hand: v(0.1, 0.92, -0.2),
+    racket: v(0, 0, 1),
+    free: v(-0.1, 0.92, -0.2),
+    crouch: 0.01,
+    leanZ: 0,
+    leftFoot: v(-0.13, 0, 0),
+    rightFoot: v(0.13, 0, 0),
+  }),
+  kneel: rig({
+    hand: v(0.16, 0.56, 0.3),
+    racket: v(0, 0, 1),
+    free: v(-0.14, 0.56, 0.3),
+    crouch: 0.34,
+    leanZ: 0.42,
+    leftFoot: v(-0.16, 0, 0.2),
+    rightFoot: v(0.16, 0, -0.16),
+  }),
+  sit: rig({
+    hand: v(0.14, 0.62, 0.34),
+    racket: v(0, 0, 1),
+    free: v(-0.14, 0.62, 0.34),
+    crouch: 0.46,
+    leanZ: 0.03,
+    leftFoot: v(-0.12, 0, 0.42),
+    rightFoot: v(0.12, 0, 0.42),
+  }),
+};
+
+export const stillPose = (still: Still): PoseState => ({ ...createPose(), rig: STILLS[still] });
 
 /** 打点を、姿勢の座標（右利き・身長 1.8m）に直す */
 function contactLocal(actor: Actor, at: Vec3, size: number): Vec3 {
@@ -391,7 +444,15 @@ export function stepPose(
   } else {
     // 相手の打球を待つ間は、軽く体を上下させる
     const bob = Math.sin(time * 8.5) * 0.012;
-    next = ease({ ...READY, crouch: READY.crouch + bob }, 10);
+    const wait = { ...READY, crouch: READY.crouch + bob };
+    // 走るときは、足と反対の腕を振る
+    const pump = 0.2 * Math.sin(pose.phase);
+    const sprint = {
+      ...SPRINT,
+      hand: add(SPRINT.hand, v(-0.05 * Math.abs(pump), 0.25 * Math.abs(pump), -pump)),
+      free: add(SPRINT.free, v(0.05 * Math.abs(pump), 0.25 * Math.abs(pump), pump)),
+    };
+    next = ease(lerpRig(wait, sprint, smoothstep(0.35, 0.75, pose.run)), 14);
   }
 
   // 顔はボールを追う
@@ -402,6 +463,13 @@ export function stepPose(
   }
 
   const runTarget = clamp01(speed / CONFIG.player.maxSpeed);
+  // 横や前へ走るときは、下半身をその向きへ回す。後ろへは前を向いたまま下がる
+  const local = sideSign(actor.body.end);
+  const mirror = actor.body.handedness === 'right' ? 1 : -1;
+  const goX = actor.body.vel.x * local * mirror;
+  const goZ = actor.body.vel.z * local;
+  const turned = goZ < -0.3 * Math.abs(goX) ? Math.atan2(-goX, -goZ) * 0.4 : Math.atan2(goX, goZ);
+  const heading = clamp(turned, -1.25, 1.25) * smoothstep(0.3, 0.7, runTarget);
   return {
     rig: next,
     from,
@@ -410,6 +478,7 @@ export function stepPose(
     run: mix(pose.run, runTarget, 1 - Math.exp(-14 * dt)),
     phase: (pose.phase + (speed * dt * Math.PI * 2) / mix(1.5, 2.5, runTarget)) % (Math.PI * 2),
     headYaw: mix(pose.headYaw, headYaw, 1 - Math.exp(-12 * dt)),
+    heading: mix(pose.heading, heading, 1 - Math.exp(-9 * dt)),
   };
 }
 
@@ -438,6 +507,10 @@ export interface Skeleton {
   /** ラケット面の法線 */
   racketFace: Vec3;
   freeHand: Vec3;
+  /** つま先の向き（水平） */
+  footForward: Vec3;
+  /** 左利きで左右を反転しているなら -1 */
+  mirror: 1 | -1;
 }
 
 /** 付け根と先の位置から、関節（ひじ・ひざ）の位置を求める */
@@ -479,8 +552,11 @@ export function skeleton(pose: PoseState, body: PlayerState, size: number, at: V
   const s = Math.sin(r.yaw);
   // 右へひねると、右肩が後ろ・左肩が前へ出る
   const shoulder = (k: 1 | -1): Vec3 => add(chest, v(0.185 * k * c, 0, -0.185 * k * s));
-  const hc = Math.cos(r.yaw * 0.45);
-  const hs = Math.sin(r.yaw * 0.45);
+  const turn = pose.heading;
+  const hc = Math.cos(r.yaw * 0.45 + turn * 0.7);
+  const hs = Math.sin(r.yaw * 0.45 + turn * 0.7);
+  const tc = Math.cos(turn);
+  const ts = Math.sin(turn);
   const hip = (k: 1 | -1): Vec3 => add(hips, v(0.095 * k * hc, 0, -0.095 * k * hs));
 
   const foot = (k: 1 | -1): Vec3 => {
@@ -488,10 +564,15 @@ export function skeleton(pose: PoseState, body: PlayerState, size: number, at: V
     const ph = phase + (k > 0 ? 0 : Math.PI);
     const swing = 0.4 * Math.sin(ph);
     const lift = 0.2 * Math.max(0, Math.cos(ph));
-    const moving = v(0.1 * k + swing * moveX * 1.1, 0.03 + lift, swing * moveZ * 1.1);
+    const moving = v(
+      0.085 * k * tc + swing * moveX * 1.1,
+      0.03 + lift,
+      -0.085 * k * ts + swing * moveZ * 1.1,
+    );
     return add(lerpV(stand, moving, smoothstep(0.06, 0.4, run)), v(0, 0.05, 0));
   };
-  const leg = (k: 1 | -1): Limb => solveJoint(hip(k), foot(k), 0.45, 0.45, v(0.18 * k, 0.1, 1));
+  const leg = (k: 1 | -1): Limb =>
+    solveJoint(hip(k), foot(k), 0.45, 0.45, v(ts + 0.15 * k * tc, 0.1, tc - 0.15 * k * ts));
 
   const rightShoulder = shoulder(1);
   const leftShoulder = shoulder(-1);
@@ -501,7 +582,7 @@ export function skeleton(pose: PoseState, body: PlayerState, size: number, at: V
   const neck = add(chest, v(leanX * 0.08, 0.08, leanZ * 0.08));
   const head = add(
     chest,
-    v(leanX * 0.22, 0.285 - 0.03 * r.headDown, leanZ * 0.22 + 0.07 * r.headDown),
+    v(leanX * 0.22, 0.262 - 0.03 * r.headDown, leanZ * 0.22 + 0.07 * r.headDown),
   );
   const faceYaw = r.yaw * 0.25 + pose.headYaw * 0.8;
   const face = v(Math.sin(faceYaw), -0.6 * r.headDown, Math.cos(faceYaw));
@@ -532,5 +613,7 @@ export function skeleton(pose: PoseState, body: PlayerState, size: number, at: V
     racketDir: dirToWorld(along),
     racketFace: dirToWorld(normalize(normal)),
     freeHand: toWorld(leftArm.tip),
+    footForward: dirToWorld(v(Math.sin(turn + r.yaw * 0.25), 0, Math.cos(turn + r.yaw * 0.25))),
+    mirror,
   };
 }

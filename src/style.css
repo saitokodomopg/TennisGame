@@ -1175,3 +1175,14 @@ input:focus-visible {
     opacity: 1;
   }
 }
+
+/* ---- 起動時：選手の準備ができるまでコートを隠す ---- */
+
+#game {
+  transition: opacity 0.5s;
+}
+
+.is-loading #game {
+  opacity: 0;
+  transition: none;
+}

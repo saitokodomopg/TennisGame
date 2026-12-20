@@ -1,9 +1,11 @@
+import type { Look } from '../game/characters';
 import { Rng } from '../game/rng';
 import type { SurfaceId } from '../game/surfaces';
 import { vec3, type Vec3 } from '../world/vec3';
 import type { Camera } from './camera';
 import { shade } from './color';
 import { COURT_EDGE, fillPolygon, THEMES, type CourtTheme } from './court-renderer';
+import { Officials, type Official } from './human/officials';
 import type { Drawable } from './render-queue';
 
 const WALL_HEIGHT = 1.15;
@@ -77,13 +79,15 @@ function place(side: StandSide, u: number, out: number, y: number): Vec3 {
 export class Stadium {
   private readonly theme: CourtTheme;
   private readonly stands: Stand[];
-  private readonly surface: SurfaceId;
+  private readonly people: readonly Official[];
+  private readonly officials: Officials;
   private time = 0;
   /** 盛り上がり（0〜1）。拍手や歓声に合わせて上げる */
   private excitement = 0;
 
   constructor(surface: SurfaceId) {
-    this.surface = surface;
+    this.people = staff(surface);
+    this.officials = new Officials(this.people);
     this.theme = THEMES[surface];
     const rng = new Rng(20);
     const make = (side: StandSide, half: number): Stand => {
@@ -300,30 +304,33 @@ export class Stadium {
     ctx.restore();
   }
 
-  /** 審判台・選手のベンチ・ボールパーソン・線審 */
-  props(camera: Camera): Drawable[] {
-    const items: Drawable[] = [this.umpireChair(camera)];
-    const navy = this.surface === 'grass' ? '#3b2a63' : '#1e3a5f';
-    const kid = this.surface === 'clay' ? '#15803d' : '#0ea5e9';
-    const stand = (x: number, z: number, shirt: string, h: number): Drawable => ({
-      depth: camera.depthOf(vec3(x, 0, z)),
-      draw: (ctx) => drawStandingPerson(ctx, camera, vec3(x, 0, z), shirt, h),
-    });
-    for (const s of [-1, 1]) {
-      items.push(stand(s * 4.1, COURT_EDGE.z * s - s * 0.8, navy, 1.72));
-      items.push(stand(-s * 4.2, COURT_EDGE.z * s - s * 0.7, navy, 1.7));
-      items.push(stand(-COURT_EDGE.x + 0.9, s * 16.8, kid, 1.5));
-      items.push(stand(COURT_EDGE.x - 0.9, s * 16.8, kid, 1.5));
-    }
-    items.push(stand(postX(-1), -0.7, kid, 1.2));
-    items.push(stand(postX(1), 0.7, kid, 1.2));
-    items.push(this.bench(camera, -3.4), this.bench(camera, 3.4));
+  /** 審判台・選手のベンチ・ボールパーソン・線審。density は論理 px あたりの実ピクセル数 */
+  props(camera: Camera, density: number): Drawable[] {
     // カメラのすぐ前に立つ人は画面をふさぐので描かない
+    const shown = (at: Vec3): boolean => camera.depthOf(at) > 10;
+    const visible = this.people.flatMap((p, i) => (shown(p.at) ? [i] : []));
+    this.officials.refresh(camera, visible, density);
+    const person = (i: number): Drawable['draw'] => {
+      const { at, look, still } = this.people[i]!;
+      const height = look.height * (still === 'kneel' ? 0.8 : 1);
+      return (
+        this.officials.drawable(camera, i) ??
+        ((ctx) => drawStandingPerson(ctx, camera, at, look.shirt, height, still === 'sit'))
+      );
+    };
+    const items: Drawable[] = visible
+      .filter((i) => i !== UMPIRE)
+      .map((i) => ({ depth: camera.depthOf(this.people[i]!.at), draw: person(i) }));
+    items.push(
+      this.umpireChair(camera, person(UMPIRE)),
+      this.bench(camera, -3.4),
+      this.bench(camera, 3.4),
+    );
     return items.filter((d) => d.depth > 10);
   }
 
-  private umpireChair(camera: Camera): Drawable {
-    const x = -COURT_EDGE.x + 1.6;
+  private umpireChair(camera: Camera, umpire: Drawable['draw']): Drawable {
+    const x = CHAIR_X;
     return {
       depth: camera.depthOf(vec3(x, 0, 0)),
       draw: (ctx) => {
@@ -348,7 +355,7 @@ export class Stadium {
         };
         box(0.75, 1.15, 0.5, this.theme.wall);
         box(1.7, 1.85, 0.42, '#475569');
-        drawStandingPerson(ctx, camera, vec3(x, 1.5, 0), '#1e293b', 1.5, true);
+        umpire(ctx);
         // 日よけ
         fillPolygon(
           ctx,
@@ -410,6 +417,57 @@ export class Stadium {
 }
 
 const postX = (s: 1 | -1): number => s * 7.1;
+const CHAIR_X = -COURT_EDGE.x + 1.6;
+/** staff が返す並びの先頭が主審 */
+const UMPIRE = 0;
+
+/** 主審・線審・ボールパーソン */
+function staff(surface: SurfaceId): Official[] {
+  const judge = surface === 'grass' ? '#3b2a63' : '#1e3a5f';
+  const kid = surface === 'clay' ? '#15803d' : '#0ea5e9';
+  const skins = ['#e3b08c', '#8d5a3b', '#f1c7aa', '#c98d63'];
+  const hairs = ['#2b1d14', '#17100c', '#7a5230', '#1c1310'];
+  const people: Official[] = [];
+  const join = (
+    place: Omit<Official, 'look'>,
+    shirt: string,
+    height: number,
+    adult: boolean,
+  ): void => {
+    const i = people.length;
+    const look: Look = {
+      shirt,
+      trim: adult ? '#e2e8f0' : '#ffffff',
+      bottoms: adult ? '#d6cfc0' : '#1e293b',
+      skirt: false,
+      trousers: adult,
+      skin: skins[i % 4]!,
+      hair: hairs[i % 4]!,
+      hairStyle: 'short',
+      headwear: 'cap',
+      headColor: adult ? '#f1f5f9' : shirt,
+      racket: '#111827',
+      shoes: '#f8fafc',
+      height,
+      build: adult ? 1.03 : 0.92,
+    };
+    people.push({ ...place, look });
+  };
+  // 座面（高さ 1.85m）に腰かけ、コートの中を向く
+  join({ at: vec3(CHAIR_X, 1.42, 0), facing: Math.PI / 2, still: 'sit' }, '#1e293b', 1.78, true);
+  for (const s of [-1, 1] as const) {
+    const facing = s > 0 ? Math.PI : 0;
+    const stand = (x: number, z: number, shirt: string, height: number, adult: boolean): void =>
+      join({ at: vec3(x, 0, z), facing, still: 'stand' }, shirt, height, adult);
+    stand(s * 4.1, COURT_EDGE.z * s - s * 0.8, judge, 1.78, true);
+    stand(-s * 4.2, COURT_EDGE.z * s - s * 0.7, judge, 1.74, true);
+    stand(-COURT_EDGE.x + 0.9, s * 16.8, kid, 1.55, false);
+    stand(COURT_EDGE.x - 0.9, s * 16.8, kid, 1.55, false);
+    const at = vec3(postX(s), 0, s * 0.7);
+    join({ at, facing: (-s * Math.PI) / 2, still: 'kneel' }, kid, 1.5, false);
+  }
+  return people;
+}
 
 /** 審判やボールパーソンなど、動かない人 */
 function drawStandingPerson(

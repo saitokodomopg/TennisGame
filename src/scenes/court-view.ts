@@ -15,7 +15,8 @@ import {
 import { Camera, type CameraView } from '../render/camera';
 import { CourtRenderer, netDrawable } from '../render/court-renderer';
 import { Particles } from '../render/particles';
-import { playerDrawables } from '../render/player-renderer';
+import { figureDrawables } from '../render/human/figures';
+import type { PlayerView } from '../render/player-renderer';
 import { RenderQueue, type Drawable } from '../render/render-queue';
 import { createPose, stepPose, type Mood, type PoseState } from '../render/rig';
 import { Stadium } from '../render/stadium';
@@ -222,16 +223,12 @@ export class CourtView {
     }
     this.camera.setView(view);
     this.drawStage(ctx);
-    for (const id of [0, 1] as const) {
-      if (this.hidden[id]) continue;
-      this.pushPlayer(
-        id,
-        f.bodies[id],
-        f.poses[id],
-        lerp(f.bodies[id].pos, g.bodies[id].pos),
-        f.holds[id],
-      );
-    }
+    this.pushPlayers((id) => ({
+      body: f.bodies[id],
+      pose: f.poses[id],
+      at: lerp(f.bodies[id].pos, g.bodies[id].pos),
+      holdsBall: f.holds[id],
+    }));
     if (ball) for (const d of ballDrawables(this.camera, ball)) this.queue.push(d);
     this.queue.flush(ctx);
     this.camera.follow(this.followX);
@@ -239,15 +236,12 @@ export class CourtView {
 
   // ---- 描画 ----
 
-  private pushPlayer(
-    id: PlayerId,
-    body: PlayerState,
-    pose: PoseState,
-    at: Vec3,
-    holdsBall: boolean,
-  ): void {
-    const items = playerDrawables(this.camera, { body, pose, look: this.looks[id], at, holdsBall });
-    for (const d of items) this.queue.push(d);
+  /** 隠していない選手をまとめて描く */
+  private pushPlayers(viewOf: (id: PlayerId) => Omit<PlayerView, 'look'>): void {
+    const views = ([0, 1] as const)
+      .filter((id) => !this.hidden[id])
+      .map((id) => ({ ...viewOf(id), look: this.looks[id] }));
+    for (const d of figureDrawables(this.camera, views)) this.queue.push(d);
   }
 
   private drawStage(ctx: CanvasRenderingContext2D): void {
@@ -258,7 +252,7 @@ export class CourtView {
     this.marks.draw(ctx, camera);
     const decay = Math.exp(-this.netTime * 4) * Math.cos(this.netTime * 22);
     this.queue.push(netDrawable(camera, this.netSway * decay, this.netSwayX));
-    for (const d of this.stadium.props(camera)) this.queue.push(d);
+    for (const d of this.stadium.props(camera, ctx.getTransform().a)) this.queue.push(d);
   }
 
   /** alpha は更新と更新の間の割合。速い球がなめらかに見えるよう、速度で少し先へ進めて描く */
@@ -281,12 +275,15 @@ export class CourtView {
     this.drawStage(ctx);
     decals(ctx);
 
-    for (const id of [0, 1] as const) {
-      if (this.hidden[id]) continue;
+    this.pushPlayers((id) => {
       const { body, swing } = world.actors[id];
-      const at = add(body.pos, scale(body.vel, lead));
-      this.pushPlayer(id, body, this.poses[id], at, swing.phase === 'hold');
-    }
+      return {
+        body,
+        pose: this.poses[id],
+        at: add(body.pos, scale(body.vel, lead)),
+        holdsBall: swing.phase === 'hold',
+      };
+    });
     const ball = world.ball;
     if (ball.mode !== 'dead') {
       const pos = add(ball.pos, scale(ball.vel, lead));

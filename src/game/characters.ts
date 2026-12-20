@@ -20,6 +20,12 @@ export interface Look {
   headColor: string;
   racket: string;
   shoes: string;
+  /** 長ズボンをはく（審判など） */
+  trousers?: boolean;
+  /** 瞳の色。省くと茶色 */
+  iris?: string;
+  /** ひげの濃さ（0〜1）。省くとひげなし */
+  beard?: number;
   /** 身長（m） */
   height: number;
   /** 体格（1 が標準） */
@@ -103,6 +109,7 @@ export const CHARACTERS: readonly Character[] = [
       headColor: '#ffffff',
       racket: '#fbbf24',
       shoes: '#f8fafc',
+      beard: 0.85,
       height: 1.82,
       build: 1.04,
     },
@@ -130,6 +137,8 @@ export const CHARACTERS: readonly Character[] = [
       headColor: '#dc2626',
       racket: '#111827',
       shoes: '#dc2626',
+      iris: '#4f7ea8',
+      beard: 0.3,
       height: 1.96,
       build: 1.1,
     },
@@ -184,6 +193,7 @@ export const CHARACTERS: readonly Character[] = [
       headColor: '#ffffff',
       racket: '#a78bfa',
       shoes: '#f5d0fe',
+      iris: '#5f8f7a',
       height: 1.83,
       build: 0.95,
     },
@@ -227,6 +237,7 @@ export const CHARACTERS: readonly Character[] = [
       headColor: '#d4af37',
       racket: '#d4af37',
       shoes: '#d4af37',
+      beard: 0.22,
       height: 1.88,
       build: 1.03,
     },

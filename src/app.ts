@@ -9,12 +9,14 @@ import {
   scaleCharacter,
   type Character,
   type DifficultyId,
+  type Look,
 } from './game/characters';
 import type { Match } from './game/match';
 import { Rng } from './game/rng';
 import { FORMATS, type FormatId } from './game/score';
 import { SURFACE_IDS, SURFACES, type SurfaceId } from './game/surfaces';
 import { SaveStore, SPEED_SCALE, type MatchChoice, type Settings } from './save';
+import { HumanRenderer } from './render/human/human-renderer';
 import { MatchScene, type Contestant } from './scenes/match-scene';
 import { PracticeScene, type PracticeMode, type PracticeResult } from './scenes/practice-scene';
 import type { Scene } from './scenes/scene';
@@ -49,6 +51,9 @@ export class App {
 
   private scene: (Scene & { dispose?: () => void }) | null = null;
   private demo = false;
+  private demoLooks: readonly Look[] = [];
+  /** 選手の体を準備している間 */
+  private loading = false;
   private paused = false;
   /** Esc で戻る先。null なら何もしない */
   private back: (() => void) | null = null;
@@ -85,12 +90,28 @@ export class App {
 
   start(): void {
     this.showTitle();
+    void this.prepareFigures();
+  }
+
+  /** 選手の体を作る。メニューは先に出し、後ろの試合は準備ができてから見せる */
+  private async prepareFigures(): Promise<void> {
+    this.setLoading(true);
+    // 背景に何も動いていないうちは、長めに時間を使ってよい
+    await HumanRenderer.warmUp([...this.demoLooks, characterById('berg').look], 28);
+    this.setLoading(false);
+    const mine = playerLook(this.save.data.settings.color);
+    await HumanRenderer.warmUp([mine, ...CHARACTERS.map((c) => c.look)], 6);
+  }
+
+  private setLoading(on: boolean): void {
+    this.loading = on;
+    document.body.classList.toggle('is-loading', on);
   }
 
   // ---- ループ ----
 
   update(dt: number): void {
-    if (this.paused || !this.scene) return;
+    if (this.paused || this.loading || !this.scene) return;
     this.scene.update(dt, this.input);
     if (this.intro && this.scene instanceof MatchScene && !this.scene.introducing) {
       const el = this.intro;
@@ -101,7 +122,7 @@ export class App {
   }
 
   render(ctx: CanvasRenderingContext2D, alpha: number): void {
-    this.scene?.render(ctx, this.paused ? 0 : alpha);
+    if (!this.loading) this.scene?.render(ctx, this.paused ? 0 : alpha);
   }
 
   // ---- 画面の部品 ----
@@ -121,6 +142,7 @@ export class App {
     this.intro = null;
     this.scene = scene;
     this.paused = false;
+    this.setLoading(false);
     if (scene.hud) this.hudLayer.append(scene.hud.root);
   }
 
@@ -250,6 +272,7 @@ export class App {
       this.height,
       null,
     );
+    this.demoLooks = [a.look, b.look];
     this.setScene(scene);
     scene.hud.root.remove();
     this.demo = true;
