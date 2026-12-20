@@ -1,38 +1,33 @@
-import { CONFIG } from '../config';
 import type { DebugApi } from '../core/debug';
 import type { Click, InputState } from '../core/input';
 import { Ball } from '../physics/ball';
 import { predict } from '../physics/predict';
 import { rpmOf } from '../physics/spin';
+import { intentFromKeys } from '../player/intent';
+import { changeEnd, createPlayer, stepPlayer, strokeOf } from '../player/player';
+import { reachContact } from '../player/reach';
 import { ballDrawables, BounceMarks, drawOffscreenIndicator } from '../render/ball-renderer';
 import { Camera } from '../render/camera';
-import { drawGround, fillGroundCircle, fillPolygon, netDrawable } from '../render/court-renderer';
+import { drawGround, fillGroundCircle, netDrawable } from '../render/court-renderer';
+import { createPose, stepPose } from '../render/player-pose';
+import { playerDrawables, reachDrawable } from '../render/player-renderer';
 import { RenderQueue } from '../render/render-queue';
-import {
-  classifyPoint,
-  halfDoublesWidth,
-  halfLength,
-  oppositeSide,
-  sideSign,
-  type Zone,
-} from '../world/court';
-import { add, length, scale, sub, vec3, type Vec3 } from '../world/vec3';
+import { classifyPoint, oppositeSide, type Zone } from '../world/court';
+import { length, sub, vec3, type Vec3 } from '../world/vec3';
+import { solveFeed } from './sandbox-feed';
 import { shotKindOf, solveSandboxLaunch } from './sandbox-shots';
 import type { Scene } from './scene';
 
-const MARKER_RADIUS = 0.3;
-const MARKER_HEIGHT = 1.8;
-const POLE_WIDTH = 0.1;
 const AIM_RADIUS = 0.15;
-/** ネットとアウトエリアの端から離す距離 */
-const MARGIN = 0.3;
 /** ボールを打ち出す高さ（m） */
 const LAUNCH_HEIGHT = 1;
-/** 目印と狙いがこれより近いと、打つ方向が決まらないので打たない（m） */
+/** プレイヤーと狙いがこれより近いと、打つ方向が決まらないので打たない（m） */
 const MIN_AIM_DISTANCE = 0.01;
 const SLOW_MOTION_SCALE = 0.25;
 /** 予測線の長さ（秒） */
 const PREDICT_SECONDS = 3;
+/** 一瞬の通過も見えるように、届いた表示を残す時間（秒） */
+const REACH_HOLD_SECONDS = 0.15;
 
 /** 区画を表示用の名前にする */
 export function zoneLabel(zone: Zone): string {
@@ -44,15 +39,16 @@ export function zoneLabel(zone: Zone): string {
 }
 
 /**
- * 動作確認用のコート画面（court-and-camera 要件 8、ball-physics 要件 9）。
- * WASD で動く目印と、マウスで指したコート上の地点を表示し、クリックでボールを打ち出す。後続 spec で試合画面に置き換える。
+ * 動作確認用のコート画面（court-and-camera 要件 8、ball-physics 要件 9、player-movement 要件 7）。
+ * WASD で動くプレイヤーと、マウスで指したコート上の地点を表示し、クリックでボールを打ち出す。後続 spec で試合画面に置き換える。
  */
 export class CourtScene implements Scene {
   private readonly width: number;
   private readonly height: number;
   private readonly camera: Camera;
   private readonly queue = new RenderQueue();
-  private marker = vec3(0, 0, -halfLength - 1);
+  private player = createPlayer('near');
+  private pose = createPose(this.player);
   private aim: Vec3 | null = null;
   private readonly ball = new Ball();
   private readonly bounceMarks = new BounceMarks();
@@ -63,52 +59,55 @@ export class CourtScene implements Scene {
   private hitNet = false;
   private slowMotion = false;
   private showPrediction = false;
+  private showReach = false;
+  /** 届いた表示を消すまでの残り時間（秒） */
+  private reachHold = 0;
+  private feedCount = 0;
 
   constructor(width: number, height: number) {
     this.width = width;
     this.height = height;
     this.camera = new Camera(width, height);
-    this.camera.follow(this.marker.x);
+    this.camera.follow(this.player.pos.x);
   }
 
-  update(dt: number, input: InputState): void {
-    // カメラ基準で動かす（W = カメラから見て奥）
-    let forward = 0;
-    let right = 0;
-    if (input.isDown('W')) forward += 1;
-    if (input.isDown('S')) forward -= 1;
-    if (input.isDown('D')) right += 1;
-    if (input.isDown('A')) right -= 1;
-    const len = Math.hypot(forward, right);
-    if (len > 0) {
-      const step = (CONFIG.courtSandbox.markerSpeed * dt) / len;
-      const move = add(
-        scale(this.camera.groundForward, forward * step),
-        scale(this.camera.groundRight, right * step),
-      );
-      this.marker = this.clampToOwnEnd(add(this.marker, move));
-    }
-    this.camera.follow(this.marker.x);
+  update(realDt: number, input: InputState): void {
+    const dt = this.slowMotion ? realDt * SLOW_MOTION_SCALE : realDt;
+    this.player = stepPlayer(this.player, intentFromKeys(input), dt);
+    this.pose = stepPose(this.pose, this.player, dt);
+    this.camera.follow(this.player.pos.x);
     this.aim = this.camera.groundAt(input.mouse.x, input.mouse.y);
 
-    for (const click of input.clicks) this.launchBall(click);
+    for (const click of input.clicks) this.shootAtClick(click);
+    this.reachHold = Math.max(0, this.reachHold - realDt);
     this.updateBall(dt);
   }
 
-  private launchBall(click: Click): void {
+  private shootAtClick(click: Click): void {
+    const { pos } = this.player;
     const target = this.camera.groundAt(click.x, click.y);
-    if (!target || length(sub(target, this.marker)) < MIN_AIM_DISTANCE) return;
-    const from = vec3(this.marker.x, LAUNCH_HEIGHT, this.marker.z);
+    if (!target || length(sub(target, pos)) < MIN_AIM_DISTANCE) return;
+    const from = vec3(pos.x, LAUNCH_HEIGHT, pos.z);
     const { vel, spin } = solveSandboxLaunch(from, target, shotKindOf(click));
+    this.launchBall(from, vel, spin);
+  }
+
+  private launchBall(from: Vec3, vel: Vec3, spin: Vec3): void {
     this.ball.launch(from, vel, spin);
     this.predictedPath = predict(this.ball.state, PREDICT_SECONDS).points.map((p) => p.pos);
     this.lastBounce = '-';
     this.hitNet = false;
+    this.reachHold = 0;
   }
 
   private updateBall(dt: number): void {
     this.bounceMarks.update(dt);
-    this.ball.update(this.slowMotion ? dt * SLOW_MOTION_SCALE : dt);
+    const before = this.ball.state;
+    this.ball.update(dt);
+    const after = this.ball.state;
+    if (after.mode !== 'dead' && reachContact(this.player, before.pos, after.pos)) {
+      this.reachHold = REACH_HOLD_SECONDS;
+    }
     for (const e of this.ball.events) {
       if (e.type === 'bounce') {
         this.bounceMarks.add(e.pos);
@@ -117,18 +116,6 @@ export class CourtScene implements Scene {
         this.hitNet = true;
       }
     }
-  }
-
-  /** 自分側のエンド（アウトエリアの中、ネットの手前）に収める */
-  private clampToOwnEnd(p: Vec3): Vec3 {
-    const s = sideSign(this.camera.end);
-    const maxX = halfDoublesWidth + CONFIG.court.runoffSide - MARGIN;
-    const x = Math.min(Math.max(p.x, -maxX), maxX);
-    // カメラのエンドから見た z（自分側が負）
-    const local = p.z * s;
-    const minLocal = -(halfLength + CONFIG.court.runoffBack - MARGIN);
-    const z = Math.min(Math.max(local, minLocal), -MARGIN) * s;
-    return vec3(x, 0, z);
   }
 
   render(ctx: CanvasRenderingContext2D): void {
@@ -145,26 +132,8 @@ export class CourtScene implements Scene {
       });
     }
 
-    const m = this.marker;
-    this.queue.push({
-      depth: camera.depthOf(m),
-      draw: (c) => {
-        fillGroundCircle(c, camera, m, MARKER_RADIUS, 'rgba(74, 222, 128, 0.6)');
-        const w = POLE_WIDTH / 2;
-        const r = camera.groundRight;
-        fillPolygon(
-          c,
-          camera,
-          [
-            add(m, scale(r, -w)),
-            add(m, scale(r, w)),
-            add(add(m, scale(r, w)), vec3(0, MARKER_HEIGHT, 0)),
-            add(add(m, scale(r, -w)), vec3(0, MARKER_HEIGHT, 0)),
-          ],
-          '#4ade80',
-        );
-      },
-    });
+    if (this.showReach) this.queue.push(reachDrawable(camera, this.player, this.reachHold > 0));
+    for (const item of playerDrawables(camera, this.player, this.pose)) this.queue.push(item);
 
     for (const mark of this.bounceMarks.drawables(camera)) this.queue.push(mark);
     for (const item of ballDrawables(camera, this.ball.state)) this.queue.push(item);
@@ -195,7 +164,12 @@ export class CourtScene implements Scene {
 
   attachDebug(debug: DebugApi): void {
     const f = (v: number): string => v.toFixed(2);
-    debug.addInfo(() => `Marker ${f(this.marker.x)}, ${f(this.marker.z)} m`);
+    debug.addInfo(() => {
+      const { pos, vel } = this.player;
+      const stroke = strokeOf(this.player) === 'forehand' ? 'フォア' : 'バック';
+      return `Player ${f(pos.x)}, ${f(pos.z)} m ${f(length(vel))} m/s ${stroke}`;
+    });
+    debug.addInfo(() => `Reach ${this.reachHold > 0 ? '届く' : '届かない'}`);
     debug.addInfo(() =>
       this.aim
         ? `Aim ${f(this.aim.x)}, ${f(this.aim.z)} m ${zoneLabel(classifyPoint(this.aim.x, this.aim.z))}`
@@ -211,15 +185,21 @@ export class CourtScene implements Scene {
     debug.addInfo(() => `Bounce ${this.lastBounce}${this.hitNet ? ' NET' : ''}`);
     debug.addHotkey('F4', 'カメラのエンドを切り替え', () => {
       this.camera.setEnd(oppositeSide(this.camera.end));
-      // 目印も反対側のエンドの同じ位置へ
-      this.marker = vec3(-this.marker.x, 0, -this.marker.z);
-      this.camera.follow(this.marker.x);
+      this.player = changeEnd(this.player, this.camera.end);
+      this.camera.follow(this.player.pos.x);
     });
     debug.addHotkey('F6', 'スローモーション', () => {
       this.slowMotion = !this.slowMotion;
     });
     debug.addHotkey('F7', '予測した弾道の表示', () => {
       this.showPrediction = !this.showPrediction;
+    });
+    debug.addHotkey('F8', '球出し', () => {
+      const { from, vel, spin } = solveFeed(this.player, this.feedCount++);
+      this.launchBall(from, vel, spin);
+    });
+    debug.addHotkey('F9', '届く範囲の表示', () => {
+      this.showReach = !this.showReach;
     });
   }
 }

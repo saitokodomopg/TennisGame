@@ -48,8 +48,47 @@ export const CONFIG = {
     /** これよりカメラに近い点は描かない（m） */
     near: 0.1,
   },
-  /** コートの動作確認用シーン（後続 spec で削除する） */
-  courtSandbox: { markerSpeed: 6 },
+  player: {
+    /** 最高速度（m/s） */
+    maxSpeed: 6,
+    /** 加速（m/s²）。最高速度まで約 0.2 秒 */
+    acceleration: 30,
+    /** 減速（m/s²）。停止まで約 0.15 秒。切り返しの減速にも使う */
+    deceleration: 40,
+    /** ネットとアウトエリアの端から離す距離（m） */
+    boundaryMargin: 0.3,
+    /** 利き手（'right' | 'left'） */
+    handedness: 'right',
+    /** 最初の立ち位置（ベースラインの後ろ、m） */
+    startBehindBaseline: 1,
+  },
+  /** ボールが届く範囲（体の中心からの距離、m） */
+  reach: {
+    forehand: 1.5,
+    backhand: 1.3,
+    /** 構えと逆側 */
+    offSide: 0.5,
+    /** 前後それぞれ */
+    depth: 0.8,
+    /** 高さの上限 */
+    height: 2.6,
+  },
+  playerRender: {
+    /** 身長（m） */
+    height: 1.8,
+    /** 脚が 1 周期動く間に進む距離（m） */
+    strideLength: 2.2,
+    /** 構えの切り替えにかける時間（秒、見た目だけ） */
+    stanceBlendSeconds: 0.12,
+    shadowRadius: 0.35,
+    shirtColor: '#f8fafc',
+    shortsColor: '#1e293b',
+    skinColor: '#e0ac86',
+    hairColor: '#3b2a20',
+    shoeColor: '#f8fafc',
+    racketColor: '#dc2626',
+    stringColor: 'rgba(255, 255, 255, 0.35)',
+  },
   /** テニスボール（ITF 規格を基準） */
   ball: {
     /** 半径（m）。直径 6.7cm */

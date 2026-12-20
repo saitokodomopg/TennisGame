@@ -20,7 +20,7 @@ describe('zoneLabel', () => {
   });
 });
 
-describe('CourtScene のボール', () => {
+describe('CourtScene', () => {
   const { width, height } = CONFIG.screen;
   const DT = CONFIG.loop.stepSeconds;
 
@@ -87,5 +87,47 @@ describe('CourtScene のボール', () => {
     slow.hotkeys.get('F6')!();
     slow.clickAt(vec3(0, 0, 9));
     expect(slow.stepsToBounce() / normal.stepsToBounce()).toBeCloseTo(4, 1);
+  });
+
+  it('F8 の球に、立ったままでは届かず、走れば届く', () => {
+    /** 2 回目の球出しは左へ 2.5m ずれる。届いた瞬間があったかを返す */
+    const reached = (runSteps: number): boolean => {
+      const s = setup();
+      s.hotkeys.get('F8')!();
+      s.hotkeys.get('F8')!();
+      s.input.keyDown('A');
+      let hit = false;
+      for (let i = 0; i < 240; i++) {
+        if (i === runSteps) s.input.keyUp('A');
+        s.step();
+        hit ||= s.line('Reach') === 'Reach 届く';
+      }
+      return hit;
+    };
+    expect(reached(1)).toBe(false);
+    expect(reached(50)).toBe(true);
+  });
+
+  it('F4 でプレイヤーが反対のエンドへ移り、W でネットへ近づく', () => {
+    const s = setup();
+    const z = (): number => Number(/, (-?[\d.]+) m /.exec(s.line('Player'))![1]);
+    expect(z()).toBeCloseTo(-halfLength - 1, 1);
+    s.hotkeys.get('F4')!();
+    expect(z()).toBeCloseTo(halfLength + 1, 1);
+    s.input.keyDown('W');
+    for (let i = 0; i < 60; i++) s.step();
+    expect(z()).toBeLessThan(halfLength);
+  });
+
+  it('F6 のスローモーションでは、プレイヤーの動きも 1/4 になる', () => {
+    const travel = (slow: boolean, steps: number): number => {
+      const s = setup();
+      if (slow) s.hotkeys.get('F6')!();
+      s.input.keyDown('D');
+      for (let i = 0; i < steps; i++) s.step();
+      return Number(/Player (-?[\d.]+),/.exec(s.line('Player'))![1]);
+    };
+    expect(travel(false, 60)).toBeGreaterThan(2);
+    expect(travel(true, 240)).toBeCloseTo(travel(false, 60), 1);
   });
 });
