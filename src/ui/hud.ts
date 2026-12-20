@@ -115,7 +115,8 @@ export class Hud {
         r.games,
         score.winner !== null || score.format.tiebreakOnly ? '' : String(score.games[id]),
       );
-      setText(r.points, score.winner !== null ? '' : pointLabel(score, id));
+      r.points.hidden = score.winner !== null;
+      setText(r.points, pointLabel(score, id));
     }
     const stake = pointStake(score);
     let text = '';

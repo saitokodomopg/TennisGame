@@ -675,7 +675,7 @@ input:focus-visible {
 
 .stats td,
 .stats th {
-  padding: 6px 8px;
+  padding: 4px 8px;
   border-bottom: 1px solid var(--line);
   text-align: center;
   font-size: 15px;
@@ -847,6 +847,10 @@ input:focus-visible {
   text-align: center;
   font-size: 18px;
   font-weight: 800;
+}
+
+.sb-points[hidden] {
+  display: none;
 }
 
 .sb-points {

@@ -250,6 +250,10 @@ function drawHead(g: Painter, k: Skeleton, look: Look): void {
     g.line(ring(k.head, k.face, R * 1.04, 0.04), 0.045, look.headColor);
     g.limb([add(k.head, add(scale(k.face, 0.1), vec3(0, 0.045, 0))), brim], 0.1, look.headColor);
   }
+  // 後ろ姿では左上を少し明るくして、丸みを出す
+  if (facing <= 0 && look.headwear !== 'cap') {
+    g.circle(k.head, R * 0.8, shade(look.hair, 0.05), -0.14, -0.16);
+  }
   if (facing <= 0) hairBack();
 }
 

@@ -43,6 +43,16 @@ describe('CPU 同士の試合', () => {
     expect(m.stats[0].points + m.stats[1].points).toBe(s![0] + s![1]);
   });
 
+  it('得点の内訳を足すと、獲得ポイントに一致する', () => {
+    const { stats } = simulate(['berg', 'hard'], ['aoi', 'normal'], 3, 'short');
+    for (const i of [0, 1] as const) {
+      const me = stats[i];
+      const foe = stats[i === 0 ? 1 : 0];
+      const sum = me.aces + me.winners + foe.unforced + foe.forced + foe.doubleFaults;
+      expect(sum).toBe(me.points);
+    }
+  });
+
   it('同じ種なら同じ結果になる', () => {
     const run = (): unknown => {
       const m = simulate(['aoi', 'easy'], ['rios', 'easy'], 9);
