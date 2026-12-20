@@ -96,3 +96,19 @@ export function netDrawable(camera: Camera): Drawable {
     },
   };
 }
+
+/** 地面に円を描く（遠近法で楕円になる） */
+export function fillGroundCircle(
+  ctx: CanvasRenderingContext2D,
+  camera: Camera,
+  center: Vec3,
+  radius: number,
+  color: string,
+): void {
+  const points: Vec3[] = [];
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    points.push(vec3(center.x + Math.cos(a) * radius, 0, center.z + Math.sin(a) * radius));
+  }
+  fillPolygon(ctx, camera, points, color);
+}

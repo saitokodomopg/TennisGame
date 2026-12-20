@@ -50,6 +50,52 @@ export const CONFIG = {
   },
   /** コートの動作確認用シーン（後続 spec で削除する） */
   courtSandbox: { markerSpeed: 6 },
+  /** テニスボール（ITF 規格を基準） */
+  ball: {
+    /** 半径（m）。直径 6.7cm */
+    radius: 0.0335,
+    /** 重さ（kg） */
+    mass: 0.0577,
+    dragCoefficient: 0.55,
+    /** 空気の密度（kg/m³） */
+    airDensity: 1.21,
+    gravity: 9.81,
+    /** 回転が 1 秒でどれだけ弱まるか（指数減衰の係数） */
+    spinDecayPerSecond: 0.05,
+    /** 1 回の小ステップで進む最大距離（m）。半径の半分にしてすり抜けを防ぐ */
+    maxSubstepDistance: 0.0167,
+    /** 跳ね返りの上向き速度がこれ未満なら転がりに移る（m/s） */
+    rollingBounceSpeed: 0.3,
+    /** 転がり中の減速（m/s²） */
+    rollingDeceleration: 0.6,
+    /** これ未満の速さで停止する（m/s） */
+    stopSpeed: 0.05,
+    /** 時間の倍率（1.0 = 実時間） */
+    timeScale: 1.0,
+  },
+  /** コート面（ハードコート） */
+  surface: {
+    /** 反発係数（2.54m から落とすと約 1.4m 跳ねる） */
+    restitution: 0.75,
+    /** 動摩擦係数 */
+    friction: 0.6,
+  },
+  net: {
+    /** ネットに当たったときの反発係数 */
+    restitution: 0.15,
+    /** ネットに沿った方向の速度を残す割合 */
+    tangentialDamping: 0.6,
+  },
+  ballRender: {
+    /** 見やすさのため実寸より大きく描く倍率 */
+    visualScale: 2.0,
+    minRadiusPx: 2.5,
+    color: '#e4f542',
+    /** 影の色（rgba の rgb 部分） */
+    shadowRgb: '0, 0, 0',
+    /** バウンドマークが消えるまでの秒数 */
+    bounceMarkSeconds: 1.5,
+  },
   colors: {
     sky: '#0b1420',
     surround: '#1e3d2f',

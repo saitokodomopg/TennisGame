@@ -96,3 +96,22 @@ describe('netHeightAt', () => {
     expect(netHeightAt(-2)).toBeCloseTo(netHeightAt(2));
   });
 });
+
+describe('classifyPoint の margin', () => {
+  const r = 0.0335;
+  it('境界を margin だけ外へ広げる（ラインに触れたらイン）', () => {
+    expect(classifyPoint(halfSinglesWidth + 0.03, -5, r).kind).toBe('court');
+    expect(classifyPoint(halfSinglesWidth + 0.04, -5, r).kind).toBe('out');
+    expect(classifyPoint(0, halfLength + 0.03, r).kind).toBe('court');
+    expect(classifyPoint(0, halfLength + 0.04, r).kind).toBe('out');
+  });
+
+  it('サービスラインも margin だけ広がる', () => {
+    expect(classifyPoint(1, -6.42, r)).toEqual({
+      kind: 'court',
+      side: 'near',
+      serviceBox: 'deuce',
+    });
+    expect(classifyPoint(1, -6.45, r)).toEqual({ kind: 'court', side: 'near', serviceBox: null });
+  });
+});

@@ -1,8 +1,12 @@
 import { CONFIG } from '../config';
 import type { DebugApi } from '../core/debug';
-import type { InputState } from '../core/input';
+import type { Click, InputState } from '../core/input';
+import { Ball } from '../physics/ball';
+import { predict } from '../physics/predict';
+import { rpmOf } from '../physics/spin';
+import { ballDrawables, BounceMarks, drawOffscreenIndicator } from '../render/ball-renderer';
 import { Camera } from '../render/camera';
-import { drawGround, fillPolygon, netDrawable } from '../render/court-renderer';
+import { drawGround, fillGroundCircle, fillPolygon, netDrawable } from '../render/court-renderer';
 import { RenderQueue } from '../render/render-queue';
 import {
   classifyPoint,
@@ -12,7 +16,8 @@ import {
   sideSign,
   type Zone,
 } from '../world/court';
-import { add, scale, vec3, type Vec3 } from '../world/vec3';
+import { add, length, scale, sub, vec3, type Vec3 } from '../world/vec3';
+import { shotKindOf, solveSandboxLaunch } from './sandbox-shots';
 import type { Scene } from './scene';
 
 const MARKER_RADIUS = 0.3;
@@ -21,6 +26,13 @@ const POLE_WIDTH = 0.1;
 const AIM_RADIUS = 0.15;
 /** ネットとアウトエリアの端から離す距離 */
 const MARGIN = 0.3;
+/** ボールを打ち出す高さ（m） */
+const LAUNCH_HEIGHT = 1;
+/** 目印と狙いがこれより近いと、打つ方向が決まらないので打たない（m） */
+const MIN_AIM_DISTANCE = 0.01;
+const SLOW_MOTION_SCALE = 0.25;
+/** 予測線の長さ（秒） */
+const PREDICT_SECONDS = 3;
 
 /** 区画を表示用の名前にする */
 export function zoneLabel(zone: Zone): string {
@@ -31,25 +43,9 @@ export function zoneLabel(zone: Zone): string {
   return `${side}・${box}サービスボックス`;
 }
 
-/** 地面に円を描く（遠近法で楕円になる） */
-function fillGroundCircle(
-  ctx: CanvasRenderingContext2D,
-  camera: Camera,
-  center: Vec3,
-  radius: number,
-  color: string,
-): void {
-  const points: Vec3[] = [];
-  for (let i = 0; i < 24; i++) {
-    const a = (i / 24) * Math.PI * 2;
-    points.push(vec3(center.x + Math.cos(a) * radius, 0, center.z + Math.sin(a) * radius));
-  }
-  fillPolygon(ctx, camera, points, color);
-}
-
 /**
- * 動作確認用のコート画面（court-and-camera 要件 8）。
- * WASD で動く目印と、マウスで指したコート上の地点を表示する。後続 spec で試合画面に置き換える。
+ * 動作確認用のコート画面（court-and-camera 要件 8、ball-physics 要件 9）。
+ * WASD で動く目印と、マウスで指したコート上の地点を表示し、クリックでボールを打ち出す。後続 spec で試合画面に置き換える。
  */
 export class CourtScene implements Scene {
   private readonly width: number;
@@ -58,6 +54,15 @@ export class CourtScene implements Scene {
   private readonly queue = new RenderQueue();
   private marker = vec3(0, 0, -halfLength - 1);
   private aim: Vec3 | null = null;
+  private readonly ball = new Ball();
+  private readonly bounceMarks = new BounceMarks();
+  /** 打ち出し時に予測した弾道 */
+  private predictedPath: Vec3[] = [];
+  /** 最後のバウンドの区画と IN / OUT（打ち出すたびに消す） */
+  private lastBounce = '-';
+  private hitNet = false;
+  private slowMotion = false;
+  private showPrediction = false;
 
   constructor(width: number, height: number) {
     this.width = width;
@@ -85,6 +90,33 @@ export class CourtScene implements Scene {
     }
     this.camera.follow(this.marker.x);
     this.aim = this.camera.groundAt(input.mouse.x, input.mouse.y);
+
+    for (const click of input.clicks) this.launchBall(click);
+    this.updateBall(dt);
+  }
+
+  private launchBall(click: Click): void {
+    const target = this.camera.groundAt(click.x, click.y);
+    if (!target || length(sub(target, this.marker)) < MIN_AIM_DISTANCE) return;
+    const from = vec3(this.marker.x, LAUNCH_HEIGHT, this.marker.z);
+    const { vel, spin } = solveSandboxLaunch(from, target, shotKindOf(click));
+    this.ball.launch(from, vel, spin);
+    this.predictedPath = predict(this.ball.state, PREDICT_SECONDS).points.map((p) => p.pos);
+    this.lastBounce = '-';
+    this.hitNet = false;
+  }
+
+  private updateBall(dt: number): void {
+    this.bounceMarks.update(dt);
+    this.ball.update(this.slowMotion ? dt * SLOW_MOTION_SCALE : dt);
+    for (const e of this.ball.events) {
+      if (e.type === 'bounce') {
+        this.bounceMarks.add(e.pos);
+        this.lastBounce = `${zoneLabel(e.zone)} ${e.inCourt ? 'IN' : 'OUT'}`;
+      } else if (e.type === 'net') {
+        this.hitNet = true;
+      }
+    }
   }
 
   /** 自分側のエンド（アウトエリアの中、ネットの手前）に収める */
@@ -134,7 +166,31 @@ export class CourtScene implements Scene {
       },
     });
 
+    for (const mark of this.bounceMarks.drawables(camera)) this.queue.push(mark);
+    for (const item of ballDrawables(camera, this.ball.state)) this.queue.push(item);
+
     this.queue.flush(ctx);
+
+    if (this.showPrediction) this.drawPrediction(ctx);
+    drawOffscreenIndicator(ctx, camera, this.ball.state, this.width);
+  }
+
+  /** 予測した弾道を点線で描く。確認用なので、前後関係に関わらず一番上に描く */
+  private drawPrediction(ctx: CanvasRenderingContext2D): void {
+    ctx.save();
+    ctx.setLineDash([6, 6]);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+    ctx.beginPath();
+    let drawing = false;
+    for (const pos of this.predictedPath) {
+      const p = this.camera.project(pos);
+      if (p && drawing) ctx.lineTo(p.x, p.y);
+      else if (p) ctx.moveTo(p.x, p.y);
+      drawing = p !== null;
+    }
+    ctx.stroke();
+    ctx.restore();
   }
 
   attachDebug(debug: DebugApi): void {
@@ -146,11 +202,24 @@ export class CourtScene implements Scene {
         : 'Aim -',
     );
     debug.addInfo(() => `Camera ${this.camera.end}`);
+    debug.addInfo(() => {
+      const { pos, vel, spin, mode } = this.ball.state;
+      if (mode === 'dead') return 'Ball dead';
+      const kmh = (length(vel) * 3.6).toFixed(0);
+      return `Ball ${mode} ${kmh} km/h ${rpmOf(spin).toFixed(0)} rpm 高さ ${f(pos.y)} m`;
+    });
+    debug.addInfo(() => `Bounce ${this.lastBounce}${this.hitNet ? ' NET' : ''}`);
     debug.addHotkey('F4', 'カメラのエンドを切り替え', () => {
       this.camera.setEnd(oppositeSide(this.camera.end));
       // 目印も反対側のエンドの同じ位置へ
       this.marker = vec3(-this.marker.x, 0, -this.marker.z);
       this.camera.follow(this.marker.x);
+    });
+    debug.addHotkey('F6', 'スローモーション', () => {
+      this.slowMotion = !this.slowMotion;
+    });
+    debug.addHotkey('F7', '予測した弾道の表示', () => {
+      this.showPrediction = !this.showPrediction;
     });
   }
 }

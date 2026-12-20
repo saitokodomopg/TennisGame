@@ -34,13 +34,14 @@ export function oppositeSide(side: CourtSide): CourtSide {
  * 地面の点がシングルスコートのどの区画にあるかを判定する。
  * ラインはコートに含む（ラインの外側の端までがイン）。
  * デュース / アドは、そのエンドで構えた人から見て右がデュース（中央線上はデュース側）。
+ * margin を指定すると境界をその分だけ外へ広げる（ボールの半径を渡すと「ラインに触れたらイン」になる）。
  */
-export function classifyPoint(x: number, z: number): Zone {
-  if (Math.abs(x) > halfSinglesWidth || Math.abs(z) > halfLength || z === 0) {
+export function classifyPoint(x: number, z: number, margin = 0): Zone {
+  if (Math.abs(x) > halfSinglesWidth + margin || Math.abs(z) > halfLength + margin || z === 0) {
     return { kind: 'out' };
   }
   const side = sideOf(z);
-  if (Math.abs(z) > C.serviceLineFromNet) {
+  if (Math.abs(z) > C.serviceLineFromNet + margin) {
     return { kind: 'court', side, serviceBox: null };
   }
   // 手前側（+z を向く）は x > 0 が右、奥側（-z を向く）は x < 0 が右
