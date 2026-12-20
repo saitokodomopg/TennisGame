@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MIN_SCALE, clientToLogical, computeViewport } from '../../src/core/viewport';
+import { MAX_PIXEL_SCALE, MIN_SCALE, clientToLogical, computeViewport } from '../../src/core/viewport';
 
 describe('computeViewport', () => {
   it('同じ縦横比のウィンドウでは余白なしで拡大する', () => {
@@ -27,10 +27,19 @@ describe('computeViewport', () => {
   });
 
   it('DPR 2 では実ピクセル数が CSS サイズの 2 倍になる', () => {
-    const vp = computeViewport(1280, 720, 2, 1280, 720);
-    expect(vp.pixelWidth).toBe(2560);
-    expect(vp.pixelHeight).toBe(1440);
-    expect(vp.pixelScale).toBe(2);
+    const vp = computeViewport(640, 360, 2, 1280, 720);
+    expect(vp.pixelWidth).toBe(1280);
+    expect(vp.pixelHeight).toBe(720);
+    expect(vp.pixelScale).toBe(1);
+  });
+
+  it('大きな画面では、表示の大きさはそのままで描画の細かさだけを抑える', () => {
+    const vp = computeViewport(2560, 1440, 2, 1280, 720);
+    expect(vp.cssWidth).toBe(2560);
+    expect(vp.scale).toBe(2);
+    expect(vp.pixelWidth).toBe(1920);
+    expect(vp.pixelHeight).toBe(1080);
+    expect(vp.pixelScale).toBe(MAX_PIXEL_SCALE);
   });
 
   it('DPR が不正な値なら 1 として扱う', () => {

@@ -1,3 +1,4 @@
+import { QualityGovernor } from './quality';
 import { clientToLogical, computeViewport, type Viewport } from './viewport';
 
 /**
@@ -10,6 +11,8 @@ export class Screen {
   readonly width: number;
   readonly height: number;
   private viewport!: Viewport;
+  private readonly quality = new QualityGovernor();
+  private lastFrame: number | null = null;
   private listener: ((vp: Viewport) => void) | null = null;
 
   constructor(
@@ -43,6 +46,7 @@ export class Screen {
       window.devicePixelRatio,
       this.width,
       this.height,
+      this.quality.cap,
     );
     this.viewport = vp;
     this.canvas.width = vp.pixelWidth;
@@ -62,7 +66,9 @@ export class Screen {
   }
 
   /** 描画の開始時に呼ぶ。座標系を論理解像度にし、画面を消す */
-  beginFrame(): void {
+  beginFrame(now = performance.now()): void {
+    if (this.lastFrame !== null && this.quality.feed((now - this.lastFrame) / 1000)) this.resize();
+    this.lastFrame = now;
     const s = this.viewport.pixelScale;
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
