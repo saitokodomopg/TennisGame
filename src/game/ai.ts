@@ -60,6 +60,9 @@ interface Choice {
 
 const NET_POSITION = 3.2;
 
+/** サーブのコースを見きわめるまでの、ラリーより余分にかかる時間（秒） */
+const SERVE_READ_TIME = 0.17;
+
 /** 目標の位置へ向かう移動の指示 */
 export function walkIntent(a: Actor, target: Vec3, gain = 3): { right: number; forward: number } {
   const s = sideSign(a.body.end);
@@ -251,7 +254,8 @@ export class CpuController {
       this.noise = vec3(this.rng.gauss() * n, 0, this.rng.gauss() * n);
       this.judgeOut();
     }
-    if (world.sinceHit < brain.reaction) return NO_CONTROLS;
+    const isServe = world.lastHit?.serve === true;
+    if (world.sinceHit < brain.reaction + (isServe ? SERVE_READ_TIME : 0)) return NO_CONTROLS;
     if (this.leave) return NO_CONTROLS;
 
     this.replanIn -= world.dt;

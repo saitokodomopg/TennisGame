@@ -368,8 +368,8 @@ const SCALING: Record<DifficultyId, Scaling> = {
     lapse: 1.4,
   },
   pro: {
-    speed: 0.93,
-    power: 1.02,
+    speed: 0.9,
+    power: 1.06,
     serve: 1,
     control: 1.1,
     reaction: 0,

@@ -77,6 +77,8 @@ export interface HitInfo {
   quality: number;
   /** 理想の打点からのずれ（0 が最良） */
   cost: number;
+  /** 集中切れを除いた、体勢と準備だけで決まる精度（0〜1） */
+  footing: number;
   /** 構えてから打つまでの時間（秒） */
   prep: number;
   /** m/s */
@@ -524,10 +526,11 @@ export class World {
     const smash = this.isSmash(a, 0) && ball.pos.y > 1.7;
     const spec = { ...(smash ? SMASH : volley ? VOLLEYS[kind] : SHOTS[kind]) };
     const prep = Math.min(a.swing.t, this.sinceHit);
-    const lapse = this.rng.chance(a.lapse > 0 ? a.lapse + Math.max(0, this.shots - 6) * 0.01 : 0)
+    const lapse = this.rng.chance(a.lapse > 0 ? a.lapse + Math.max(0, this.shots - 6) * 0.022 : 0)
       ? 0.5
       : 1;
-    const quality = this.shotQuality(a, prep, cost, length(ball.vel)) * lapse;
+    const footing = this.shotQuality(a, prep, cost, length(ball.vel));
+    const quality = footing * lapse;
     const control = a.attrs.control * (volley || smash ? a.attrs.net : 1);
     if (spec.mode === 'speed') spec.speed *= a.attrs.power * mix(0.72, 1, quality);
 
@@ -539,6 +542,7 @@ export class World {
       kind,
       stroke: this.strokeName(a, volley, smash),
       quality,
+      footing,
       cost,
       prep,
       ...shot,
@@ -565,12 +569,14 @@ export class World {
     const pos = { ...this.ball.pos };
     const sign = sideSign(this.actors[id].body.end);
     const sigma = this.scatterOf(spec, quality, control);
-    const depth = aim.z * sign + this.rng.gauss() * sigma * 1.25;
+    const depth = aim.z * sign + this.rng.gauss() * sigma * 1.1;
     const target = vec3(aim.x + this.rng.gauss() * sigma, 0, Math.max(depth, 1) * sign);
     const launch = solveLaunch(pos, target, spec, this.params);
     // 体勢が悪いほど上下にもぶれて、ネットや浮いた球になる
-    const shake = (0.3 + 2.2 * (1 - quality) ** 2) / control;
-    const pitch = launch.pitch + (this.rng.gauss() * shake * Math.PI) / 180;
+    const shake = (0.4 + 3.6 * (1 - quality) ** 2) / control;
+    // 大きく崩れたときは、振り遅れて球が落ち、ネットにかけることが多い
+    const slump = this.rng.chance(0.5 * smoothstep(0.5, 0.2, quality)) ? this.rng.range(2, 6) : 0;
+    const pitch = launch.pitch + ((this.rng.gauss() * shake - slump) * Math.PI) / 180;
     this.startPath({
       pos,
       vel: launchVelocity(launch.speed, pitch, launch.yaw),
@@ -627,6 +633,7 @@ export class World {
       kind,
       stroke: 'serve',
       quality,
+      footing: quality,
       cost: 0,
       prep: sinceToss,
       ...shot,

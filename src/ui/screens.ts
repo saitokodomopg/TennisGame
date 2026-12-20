@@ -739,6 +739,7 @@ export function resultScreen(
     ],
     ['ウィナー', String(stats[0].winners), String(stats[1].winners)],
     ['凡ミス', String(stats[0].unforced), String(stats[1].unforced)],
+    ['崩されたミス', String(stats[0].forced), String(stats[1].forced)],
     ['最速サーブ', kmh(stats[0].topServe), kmh(stats[1].topServe)],
     ['走った距離', `${Math.round(stats[0].distance)} m`, `${Math.round(stats[1].distance)} m`],
   ];

@@ -29,7 +29,10 @@ export interface PlayerStats {
   aces: number;
   doubleFaults: number;
   winners: number;
+  /** 良い体勢から外したミス */
   unforced: number;
+  /** 体勢を崩されて外したミス */
+  forced: number;
   firstServes: number;
   firstServesIn: number;
   servePoints: number;
@@ -48,6 +51,7 @@ const emptyStats = (): PlayerStats => ({
   doubleFaults: 0,
   winners: 0,
   unforced: 0,
+  forced: 0,
   firstServes: 0,
   firstServesIn: 0,
   servePoints: 0,
@@ -299,8 +303,8 @@ export class Match {
     if (reason === 'ace') w.aces++;
     if (reason === 'winner') w.winners++;
     if (reason === 'out' || reason === 'net') {
-      // 良い体勢から外したものを凡ミスとして数える
-      if ((this.world.lastHit?.quality ?? 0) > 0.6) this.stats[loser].unforced++;
+      if ((this.world.lastHit?.footing ?? 0) > 0.6) this.stats[loser].unforced++;
+      else this.stats[loser].forced++;
     }
     this.stats[server].servePoints++;
     if (winner === server) this.stats[server].servePointsWon++;
