@@ -72,8 +72,8 @@ describe('InputState', () => {
 
     input.beginStep();
     expect(input.clicks).toEqual([
-      { x: 10, y: 20, shift: false, space: false },
-      { x: 30, y: 40, shift: true, space: true },
+      { x: 10, y: 20, shift: false, space: false, right: false },
+      { x: 30, y: 40, shift: true, space: true, right: false },
     ]);
     expect(input.mouse).toEqual({ x: 30, y: 40 });
 

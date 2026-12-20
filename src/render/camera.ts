@@ -12,16 +12,23 @@ export interface Projected {
   depth: number;
 }
 
+/** カメラの置き方 */
+export interface CameraView {
+  eye: Vec3;
+  target: Vec3;
+  fovYDeg: number;
+}
+
 const UP = vec3(0, 1, 0);
 
 /**
- * 斜め後ろ視点のカメラ。ワールド座標（m）と画面座標（論理 px）を相互に変換する。
- * カメラは常にどちらかのエンドの後ろに置き、まっすぐ相手側を向く。
+ * ワールド座標（m）と画面座標（論理 px）を相互に変換するカメラ。
+ * ふだんはどちらかのエンドの斜め後ろに置く。setView で自由な位置にも置ける（リプレイなど）。
  */
 export class Camera {
   private readonly width: number;
   private readonly height: number;
-  private readonly focal: number;
+  private focal: number;
   private currentEnd: CourtSide = 'near';
   private x = 0;
 
@@ -29,12 +36,21 @@ export class Camera {
   private forward = vec3(0, 0, 1);
   private right = vec3(1, 0, 0);
   private up = vec3(0, 1, 0);
+  /** 地面に沿った前方向（奥行きの比較用） */
+  private ground = vec3(0, 0, 1);
+  /** 画面の揺れ（px） */
+  private shakeX = 0;
+  private shakeY = 0;
 
   constructor(screenW: number, screenH: number) {
     this.width = screenW;
     this.height = screenH;
-    this.focal = screenH / 2 / Math.tan((CONFIG.camera.fovYDeg * Math.PI) / 360);
+    this.focal = this.focalOf(CONFIG.camera.fovYDeg);
     this.updateBasis();
+  }
+
+  private focalOf(fovYDeg: number): number {
+    return this.height / 2 / Math.tan((fovYDeg * Math.PI) / 360);
   }
 
   get end(): CourtSide {
@@ -53,8 +69,34 @@ export class Camera {
     this.updateBasis();
   }
 
+  /** 自由な位置に置く。元に戻すには follow か setEnd を呼ぶ */
+  setView(view: CameraView): void {
+    this.applyView(view);
+  }
+
+  /** ふだんの視点 */
+  standardView(): CameraView {
+    const { height, behindBaseline, targetZ, fovYDeg } = CONFIG.camera;
+    const s = sideSign(this.currentEnd);
+    return {
+      eye: vec3(this.x, height, -s * (halfLength + behindBaseline)),
+      target: vec3(this.x, 0, s * targetZ),
+      fovYDeg,
+    };
+  }
+
+  setShake(x: number, y: number): void {
+    this.shakeX = x;
+    this.shakeY = y;
+  }
+
   get eye(): Readonly<Vec3> {
     return this.position;
+  }
+
+  /** 画面の右方向（ワールド座標の単位ベクトル） */
+  get screenRight(): Readonly<Vec3> {
+    return this.right;
   }
 
   /** カメラから見た地面上の「前」方向 */
@@ -69,13 +111,46 @@ export class Camera {
 
   /** ワールド座標を画面に投影する。カメラより後ろ（near より手前）なら null */
   project(p: Vec3): Projected | null {
-    const d = sub(p, this.position);
-    const cz = dot(d, this.forward);
+    const dx = p.x - this.position.x;
+    const dy = p.y - this.position.y;
+    const dz = p.z - this.position.z;
+    const f = this.forward;
+    const cz = dx * f.x + dy * f.y + dz * f.z;
     if (cz < CONFIG.camera.near) return null;
-    const cx = dot(d, this.right);
-    const cy = dot(d, this.up);
+    return this.toScreen(dx, dy, dz, cz);
+  }
+
+  private toScreen(dx: number, dy: number, dz: number, cz: number): Projected {
+    const r = this.right;
+    const u = this.up;
     const s = this.focal / cz;
-    return { x: this.width / 2 + cx * s, y: this.height / 2 - cy * s, scale: s, depth: cz };
+    return {
+      x: this.width / 2 + this.shakeX + (dx * r.x + dy * r.y + dz * r.z) * s,
+      y: this.height / 2 + this.shakeY - (dx * u.x + dy * u.y + dz * u.z) * s,
+      scale: s,
+      depth: cz,
+    };
+  }
+
+  /** 多角形を投影する。カメラの後ろにはみ出した部分は切り取る */
+  projectPolygon(points: readonly Vec3[]): { x: number; y: number }[] {
+    const near = Math.max(CONFIG.camera.near, 0.5);
+    const local = points.map((p) => {
+      const d = sub(p, this.position);
+      return { d, z: dot(d, this.forward) };
+    });
+    const out: { x: number; y: number }[] = [];
+    for (let i = 0; i < local.length; i++) {
+      const a = local[i]!;
+      const b = local[(i + 1) % local.length]!;
+      if (a.z >= near) out.push(this.toScreen(a.d.x, a.d.y, a.d.z, a.z));
+      if (a.z >= near !== b.z >= near) {
+        const t = (near - a.z) / (b.z - a.z);
+        const d = add(a.d, scale(sub(b.d, a.d), t));
+        out.push(this.toScreen(d.x, d.y, d.z, near));
+      }
+    }
+    return out;
   }
 
   /** 画面上の点に写っている地面（高さ 0）の位置。地平線より上なら null */
@@ -95,19 +170,22 @@ export class Camera {
 
   /**
    * 前後関係の比較用の値（大きいほど遠い）。
-   * 高さに左右されないよう、カメラのエンドから見た z 方向の距離で測る。
+   * 高さに左右されないよう、地面に沿った前方向の距離で測る。
    */
   depthOf(p: Vec3): number {
-    return (p.z - this.position.z) * sideSign(this.currentEnd);
+    return (p.x - this.position.x) * this.ground.x + (p.z - this.position.z) * this.ground.z;
   }
 
   private updateBasis(): void {
-    const { height, behindBaseline, targetZ } = CONFIG.camera;
-    const s = sideSign(this.currentEnd);
-    this.position = vec3(this.x, height, -s * (halfLength + behindBaseline));
-    const target = vec3(this.x, 0, s * targetZ);
-    this.forward = normalize(sub(target, this.position));
+    this.applyView(this.standardView());
+  }
+
+  private applyView(view: CameraView): void {
+    this.position = view.eye;
+    this.focal = this.focalOf(view.fovYDeg);
+    this.forward = normalize(sub(view.target, view.eye));
     this.right = normalize(cross(UP, this.forward));
     this.up = cross(this.forward, this.right);
+    this.ground = normalize(vec3(this.forward.x, 0, this.forward.z));
   }
 }

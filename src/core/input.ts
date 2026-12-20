@@ -8,6 +8,8 @@ export interface Click {
   /** クリックした時点で Shift / Space が押されていたか */
   shift: boolean;
   space: boolean;
+  /** 右クリックか */
+  right: boolean;
 }
 
 type InputEvent =
@@ -50,9 +52,12 @@ export class InputState {
     this.mousePos.y = y;
   }
 
-  click(x: number, y: number, shift: boolean): void {
+  click(x: number, y: number, shift: boolean, right = false): void {
     this.mouseMove(x, y);
-    this.queue.push({ type: 'click', click: { x, y, shift, space: this.rawDown.has('Space') } });
+    this.queue.push({
+      type: 'click',
+      click: { x, y, shift, space: this.rawDown.has('Space'), right },
+    });
   }
 
   /** すべてのキーを離した状態にする（フォーカスを失ったときなど） */
@@ -117,12 +122,16 @@ export class InputState {
 export function codeToGameKey(code: string): GameKey | null {
   switch (code) {
     case 'KeyW':
+    case 'ArrowUp':
       return 'W';
     case 'KeyA':
+    case 'ArrowLeft':
       return 'A';
     case 'KeyS':
+    case 'ArrowDown':
       return 'S';
     case 'KeyD':
+    case 'ArrowRight':
       return 'D';
     case 'Space':
       return 'Space';

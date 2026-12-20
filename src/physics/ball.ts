@@ -26,6 +26,7 @@ export interface BallState {
 export type BallEvent =
   | { type: 'bounce'; pos: Vec3; zone: Zone; inCourt: boolean }
   | { type: 'net'; pos: Vec3 }
+  | { type: 'wall'; pos: Vec3 }
   | { type: 'dead' };
 
 /** 物理計算に使う値。テストで差し替えられるようにまとめる */
@@ -44,6 +45,10 @@ export interface BallPhysicsParams {
   friction: number;
   netRestitution: number;
   netTangentialDamping: number;
+  /** true なら、アウトエリアの端を壁として跳ね返す（false / 省略時はそこで計算を止める） */
+  walls?: boolean;
+  /** バウンドで前へ進む速さが残る割合（球足。省略時は 1） */
+  pace?: number;
 }
 
 export const DEFAULT_PHYSICS: BallPhysicsParams = {
@@ -130,6 +135,30 @@ function collideNet(s: BallState, p: BallPhysicsParams, events: BallEvent[]): vo
   s.pos = add(s.pos, scale(n, r - dist));
 }
 
+const WALL_RESTITUTION = 0.35;
+
+/** アウトエリアの端の壁で跳ね返す */
+function collideWalls(s: BallState, p: BallPhysicsParams, events: BallEvent[]): void {
+  const maxX = halfDoublesWidth + CONFIG.court.runoffSide - p.radius;
+  const maxZ = halfLength + CONFIG.court.runoffBack - p.radius;
+  const { pos, vel } = s;
+  const hitX = Math.abs(pos.x) > maxX;
+  const hitZ = Math.abs(pos.z) > maxZ;
+  if (!hitX && !hitZ) return;
+  s.pos = vec3(
+    hitX ? Math.sign(pos.x) * maxX : pos.x,
+    pos.y,
+    hitZ ? Math.sign(pos.z) * maxZ : pos.z,
+  );
+  s.vel = vec3(
+    hitX ? -vel.x * WALL_RESTITUTION : vel.x * 0.8,
+    vel.y * 0.8,
+    hitZ ? -vel.z * WALL_RESTITUTION : vel.z * 0.8,
+  );
+  s.spin = scale(s.spin, 0.3);
+  events.push({ type: 'wall', pos: { ...s.pos } });
+}
+
 /** 地面でのバウンド。prev は接地前の位置 */
 function bounce(s: BallState, prev: Vec3, p: BallPhysicsParams, events: BallEvent[]): void {
   const r = p.radius;
@@ -155,6 +184,8 @@ function bounce(s: BallState, prev: Vec3, p: BallPhysicsParams, events: BallEven
     vt = add(vt, dv);
     spin = add(spin, scale(cross(rn, dv), 1 / (INERTIA_FACTOR * r * r)));
   }
+
+  if (p.pace !== undefined) vt = scale(vt, p.pace);
 
   s.pos = contact;
   s.spin = spin;
@@ -216,7 +247,9 @@ export function stepBall(
   for (let i = 0; i < n; i++) {
     if (modeOf() === 'flying') flySubstep(s, h, p, events);
     else if (modeOf() === 'rolling') rollSubstep(s, h, p, events);
-    if (modeOf() !== 'stopped' && isOutsideArea(s.pos)) {
+    if (p.walls) {
+      collideWalls(s, p, events);
+    } else if (modeOf() !== 'stopped' && isOutsideArea(s.pos)) {
       s.mode = 'dead';
       events.push({ type: 'dead' });
     }

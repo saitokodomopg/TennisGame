@@ -10,6 +10,7 @@ export class Screen {
   readonly width: number;
   readonly height: number;
   private viewport!: Viewport;
+  private listener: ((vp: Viewport) => void) | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -51,7 +52,14 @@ export class Screen {
     style.height = `${vp.cssHeight}px`;
     style.left = `${vp.offsetX}px`;
     style.top = `${vp.offsetY}px`;
+    this.listener?.(vp);
   };
+
+  /** 表示の大きさが変わるたびに呼ぶ関数を登録する（登録時にも 1 回呼ぶ） */
+  onResize(fn: (vp: Viewport) => void): void {
+    this.listener = fn;
+    fn(this.viewport);
+  }
 
   /** 描画の開始時に呼ぶ。座標系を論理解像度にし、画面を消す */
   beginFrame(): void {

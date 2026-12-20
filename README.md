@@ -1,6 +1,6 @@
 # TennisGame
 
-ブラウザで遊べるテニスゲーム。Web 上での公開を前提とする。
+ブラウザで遊べるテニスゲーム「BASELINE」。遊び方は [説明書](docs/manual.md) を参照。
 
 ## 実行方法
 
@@ -33,6 +33,8 @@ npm run test:watch   # 変更を監視して繰り返し実行
 `main` に push すると GitHub Actions が lint・テスト・ビルドを行い、すべて成功した場合だけ GitHub Pages に公開する。
 
 ## 開発の進め方（仕様駆動開発）
+
+> 2026-12-20 から一時停止中。当面は仕様書を作らずに進め、文書は [説明書](docs/manual.md) だけを更新する。
 
 1. **Steering**（[docs/steering/](docs/steering/)）— プロダクト全体の方針・技術・構成を決める
 2. **Spec**（[specs/](specs/)）— 機能ごとに `requirements → design → tasks` の順で仕様を書き、各段階でレビュー・承認する

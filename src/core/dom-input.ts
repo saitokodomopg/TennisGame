@@ -22,10 +22,10 @@ export function bindDomInput(screen: Screen, state: InputState): () => void {
     state.mouseMove(p.x, p.y);
   };
   const onPointerDown = (e: PointerEvent): void => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 && e.button !== 2) return;
     e.preventDefault();
     const p = screen.toLogical(e.clientX, e.clientY);
-    state.click(p.x, p.y, e.shiftKey);
+    state.click(p.x, p.y, e.shiftKey, e.button === 2);
   };
   const onContextMenu = (e: Event): void => e.preventDefault();
   const onBlur = (): void => state.releaseAll();

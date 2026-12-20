@@ -53,7 +53,12 @@ function approachVelocity(vel: Vec3, target: Vec3, dt: number): Vec3 {
 const clamp = (v: number, min: number, max: number): number => Math.min(Math.max(v, min), max);
 
 /** プレイヤーを dt 秒進める（純粋な関数。元の状態は変えない） */
-export function stepPlayer(s: PlayerState, intent: MoveIntent, dt: number): PlayerState {
+export function stepPlayer(
+  s: PlayerState,
+  intent: MoveIntent,
+  dt: number,
+  maxSpeed: number = P.maxSpeed,
+): PlayerState {
   const sign = sideSign(s.end);
 
   // 構えは入力の向きで決める（減速中の速度の向きには左右されない）
@@ -62,7 +67,7 @@ export function stepPlayer(s: PlayerState, intent: MoveIntent, dt: number): Play
   else if (intent.right < 0) side = 'left';
 
   // 斜めでも最高速度を超えないよう、指示の長さを 1 までに縮める
-  const speed = P.maxSpeed / Math.max(1, Math.hypot(intent.right, intent.forward));
+  const speed = maxSpeed / Math.max(1, Math.hypot(intent.right, intent.forward));
   const target = vec3(intent.right * sign * speed, 0, intent.forward * sign * speed);
   const vel = approachVelocity(s.vel, target, dt);
   const moved = add(s.pos, scale(vel, dt));

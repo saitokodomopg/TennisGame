@@ -1,5 +1,9 @@
 # CLAUDE.md
 
+> **現在は仕様駆動を一時停止中（2026-12-20〜、ユーザーの指示）。**
+> 当面はバイブコーディングで進め、仕様書の作成と承認は省く。文書は [docs/manual.md](docs/manual.md)（ゲームの説明書）だけを、遊び方が変わったときに更新する。`specs/` は過去の記録として残す。
+> 以下の「ルール」は、ユーザーが再開を指示するまで適用しない。
+
 このプロジェクトは **仕様駆動開発（Spec-Driven Development）** で進める。
 
 ## ルール
@@ -12,6 +16,7 @@
 
 ## 参照
 
+- ゲームの説明書: [docs/manual.md](docs/manual.md)
 - プロダクト方針: [docs/steering/product.md](docs/steering/product.md)
 - 技術方針: [docs/steering/tech.md](docs/steering/tech.md)
 - 構成方針: [docs/steering/structure.md](docs/steering/structure.md)

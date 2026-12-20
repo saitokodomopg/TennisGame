@@ -73,22 +73,6 @@ export const CONFIG = {
     /** 高さの上限 */
     height: 2.6,
   },
-  playerRender: {
-    /** 身長（m） */
-    height: 1.8,
-    /** 脚が 1 周期動く間に進む距離（m） */
-    strideLength: 2.2,
-    /** 構えの切り替えにかける時間（秒、見た目だけ） */
-    stanceBlendSeconds: 0.12,
-    shadowRadius: 0.35,
-    shirtColor: '#f8fafc',
-    shortsColor: '#1e293b',
-    skinColor: '#e0ac86',
-    hairColor: '#3b2a20',
-    shoeColor: '#f8fafc',
-    racketColor: '#dc2626',
-    stringColor: 'rgba(255, 255, 255, 0.35)',
-  },
   /** テニスボール（ITF 規格を基準） */
   ball: {
     /** 半径（m）。直径 6.7cm */
@@ -134,15 +118,7 @@ export const CONFIG = {
     shadowRgb: '0, 0, 0',
     /** バウンドマークが消えるまでの秒数 */
     bounceMarkSeconds: 1.5,
-  },
-  colors: {
-    sky: '#0b1420',
-    surround: '#1e3d2f',
-    runoff: '#2f6b4f',
-    court: '#2b5c8f',
-    line: '#f5f5f5',
-    net: 'rgba(20, 20, 20, 0.75)',
-    netTape: '#f5f5f5',
-    post: '#d0d0d0',
+    /** ボールの跡が消えるまでの秒数 */
+    trailSeconds: 0.22,
   },
 } as const;
